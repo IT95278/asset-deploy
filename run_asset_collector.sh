@@ -13,14 +13,8 @@ echo -e "\033[36mIP Collector - One-Click Runner\033[0m"
 #   - SMART data / serial numbers need root, so the runner asks for it by default (sudo)
 #     and elevates ONLY the already-verified binary.  A refused or unavailable sudo falls
 #     back to a rootless run.  ASSET_DEPLOY_ELEVATE=0 turns the request off.
-# NOTE: keep the URL list identical to run_asset_collector.bat / run_asset_collector.ps1.
 
-DEFAULT_RAW_BASE_URL="https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux"
-DEFAULT_GH_PROXY_ORG_BASE_URL="https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux"
-DEFAULT_CDN_GH_PROXY_BASE_URL="https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux"
-DEFAULT_HK_GH_PROXY_BASE_URL="https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux"
-DEFAULT_CDN_BASE_URL="https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux"
-DEFAULT_GHPROXY_BASE_URL="https://ghproxy.com/${DEFAULT_RAW_BASE_URL}"
+# NOTE: keep the URL list identical to run_asset_collector.bat / run_asset_collector.ps1.
 
 if [ -n "${ASSET_DEPLOY_RELEASE_URL:-}" ]; then
     BASE_URLS=("${ASSET_DEPLOY_RELEASE_URL}")
@@ -28,11 +22,12 @@ else
     useCdn="${ASSET_DEPLOY_USE_CDN:-1}"
     useCdn="$(echo "$useCdn" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
     if [ "$useCdn" = "0" ] || [ "$useCdn" = "false" ] || [ "$useCdn" = "no" ]; then
-        BASE_URLS=("${DEFAULT_GH_PROXY_ORG_BASE_URL}" "${DEFAULT_CDN_GH_PROXY_BASE_URL}" "${DEFAULT_HK_GH_PROXY_BASE_URL}" "${DEFAULT_RAW_BASE_URL}" "${DEFAULT_CDN_BASE_URL}" "${DEFAULT_GHPROXY_BASE_URL}")
+        BASE_URLS=("https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux" "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux" "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux" "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux" "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux" "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux")
     else
-        BASE_URLS=("${DEFAULT_GH_PROXY_ORG_BASE_URL}" "${DEFAULT_CDN_GH_PROXY_BASE_URL}" "${DEFAULT_HK_GH_PROXY_BASE_URL}" "${DEFAULT_CDN_BASE_URL}" "${DEFAULT_RAW_BASE_URL}" "${DEFAULT_GHPROXY_BASE_URL}")
+        BASE_URLS=("https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux" "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux" "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux" "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux" "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux" "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux")
     fi
 fi
+
 
 BINARY_NAME="asset-collector"
 BASE_DIR="${HOME}/.cache/asset-collector"
@@ -65,7 +60,7 @@ elif [ "${ASSET_DEPLOY_ALLOW_UNVERIFIED:-0}" != "1" ]; then
         echo "  - set ASSET_DEPLOY_SHA256=<hash>, or"
         echo "  - set ASSET_DEPLOY_ALLOW_UNVERIFIED=1 to accept an unverified binary explicitly."
         # Probe only on the failure path: "no hash" must not hide a wrong URL, or a
-        # mirror that has no content on this branch yet (HTTP 404).
+        # repository that has no content on this branch yet (HTTP 404).
         for base in "${BASE_URLS[@]}"; do
             # The fallback is an assignment, not part of the substitution: curl already
             # prints 000 on a failed transfer, and appending another would yield "000000".
@@ -167,22 +162,25 @@ fi
 echo "Adding execute permission..."
 chmod +x "$BINARY_PATH"
 
+echo "Working directory: $BASE_DIR"
+
+RUN_ARGS=("$@")
+
+
 # ---- Main-report pickup: a HWiNFO XML exported into the launch directory rides along ----
 # The collector searches its OUTPUT directory by default (= BASE_DIR below), not the
 # folder the operator launched from, where a hand-exported report actually lies.
 # This block only counts candidates; the collector still decides which one matches
 # this machine (name must contain the computer name, newest wins).
-RUN_ARGS=("$@")
 LAUNCH_DIR="$PWD"
 if [ "$LAUNCH_DIR" != "$BASE_DIR" ]; then
     attach_found=$(find "$LAUNCH_DIR" -maxdepth 1 -type f -iname '*.xml' ! -iname '*-ip.xml' 2>/dev/null | wc -l)
     if [ "$attach_found" -gt 0 ]; then
         RUN_ARGS+=(--attach-dir "$LAUNCH_DIR")
-        echo "Found $attach_found HWiNFO report file(s) in $LAUNCH_DIR; the one matching this machine will be uploaded with the scan (when --upload is active)."
+        echo "Found $attach_found HWiNFO report file(s) in $LAUNCH_DIR; the one matching this machine will be uploaded with the scan."
     fi
 fi
 
-echo "Working directory: $BASE_DIR"
 echo -e "\033[32mStarting IP Collector...\033[0m"
 cd "$BASE_DIR"
 
@@ -196,7 +194,8 @@ if [ "$ELEVATE" != "0" ] && [ "$ELEVATE" != "false" ] && [ "$ELEVATE" != "no" ] 
         echo "Requesting root for SMART/serial collection (sudo)..."
         # stdin may be the script itself ("curl | bash"), so let sudo read the password
         # from the terminal.  -E keeps HOME, so the cache dir stays the invoking user's.
-        # ${RUN_ARGS[@]+...} keeps "set -u" happy when the array is empty.
+        # ${RUN_ARGS[@]+...} keeps "set -u" happy when the array is empty
+        # (ASSET_DEPLOY_UPLOAD=0 and no arguments); bare "${RUN_ARGS[@]}" would trip it.
         if sudo -n true 2>/dev/null; then
             exec sudo -E "./$BINARY_NAME" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"}
         elif [ -r /dev/tty ]; then

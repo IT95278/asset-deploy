@@ -14,33 +14,31 @@ rem   - SMART data / serial numbers need administrator rights, so the runner ask
 rem     by default (UAC) and elevates ONLY the already-verified binary.  A declined prompt
 rem     falls back to an un-elevated run.  ASSET_DEPLOY_ELEVATE=0 turns the request off.
 
-set "DEFAULT_RAW_BASE_URL=https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows"
-set "DEFAULT_GH_PROXY_ORG_BASE_URL=https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows"
-set "DEFAULT_CDN_GH_PROXY_BASE_URL=https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows"
-set "DEFAULT_HK_GH_PROXY_BASE_URL=https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows"
-set "DEFAULT_CDN_BASE_URL=https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/windows"
-set "DEFAULT_GHPROXY_BASE_URL=https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows"
 
 set "BASE_URL_LIST="
 if "%ASSET_DEPLOY_RELEASE_URL%"=="" (
     if "%ASSET_DEPLOY_USE_CDN%"=="" set "ASSET_DEPLOY_USE_CDN=1"
     if /I "%ASSET_DEPLOY_USE_CDN%"=="0" (
-        set "BASE_URL_LIST=%DEFAULT_GH_PROXY_ORG_BASE_URL% %DEFAULT_CDN_GH_PROXY_BASE_URL% %DEFAULT_HK_GH_PROXY_BASE_URL% %DEFAULT_RAW_BASE_URL% %DEFAULT_CDN_BASE_URL% %DEFAULT_GHPROXY_BASE_URL%"
+        set "BASE_URL_LIST=https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/windows https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows"
     ) else if /I "%ASSET_DEPLOY_USE_CDN%"=="false" (
-        set "BASE_URL_LIST=%DEFAULT_GH_PROXY_ORG_BASE_URL% %DEFAULT_CDN_GH_PROXY_BASE_URL% %DEFAULT_HK_GH_PROXY_BASE_URL% %DEFAULT_RAW_BASE_URL% %DEFAULT_CDN_BASE_URL% %DEFAULT_GHPROXY_BASE_URL%"
+        set "BASE_URL_LIST=https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/windows https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows"
     ) else if /I "%ASSET_DEPLOY_USE_CDN%"=="no" (
-        set "BASE_URL_LIST=%DEFAULT_GH_PROXY_ORG_BASE_URL% %DEFAULT_CDN_GH_PROXY_BASE_URL% %DEFAULT_HK_GH_PROXY_BASE_URL% %DEFAULT_RAW_BASE_URL% %DEFAULT_CDN_BASE_URL% %DEFAULT_GHPROXY_BASE_URL%"
+        set "BASE_URL_LIST=https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/windows https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows"
     ) else (
-        set "BASE_URL_LIST=%DEFAULT_GH_PROXY_ORG_BASE_URL% %DEFAULT_CDN_GH_PROXY_BASE_URL% %DEFAULT_HK_GH_PROXY_BASE_URL% %DEFAULT_CDN_BASE_URL% %DEFAULT_RAW_BASE_URL% %DEFAULT_GHPROXY_BASE_URL%"
+        set "BASE_URL_LIST=https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/windows https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows"
     )
 ) else (
     set "BASE_URL_LIST=%ASSET_DEPLOY_RELEASE_URL%"
 )
 
+
 set "BINARY_NAME=asset-collector.exe"
 set "BASE_DIR=%LOCALAPPDATA%\asset-collector"
 set "BINARY_PATH=%BASE_DIR%\%BINARY_NAME%"
 set "HASH_FILE=%TEMP%\asset-collector.expected.sha256"
+rem Initialised so the elevation/run lines can reference it even when the channel
+rem has no default upload target (public distribution).
+set "UPLOAD_ARGS="
 rem Capture where the operator launched from before pushd switches away: a HWiNFO
 rem report exported there rides along with the upload (see the :run block).
 set "LAUNCH_DIR=%CD%"
@@ -122,6 +120,8 @@ if /I not "%ACTUAL_SHA%"=="%EXPECTED_SHA%" (
 echo SHA256 verified ^(%EXPECTED_SRC%^).
 
 :run
+
+
 rem ---- Main-report pickup: a HWiNFO XML exported into the launch directory rides along ----
 rem The collector searches its OUTPUT directory by default (= BASE_DIR below), not the
 rem folder the operator launched from, where a hand-exported report actually lies.
@@ -135,7 +135,7 @@ if /I not "%LAUNCH_DIR%"=="%BASE_DIR%" (
 if not "%ATTACH_FOUND%"=="0" (
     set ATTACH_ARGS=--attach-dir "%LAUNCH_DIR%"
     echo Found %ATTACH_FOUND% HWiNFO report^(s^) in the launch directory;
-    echo the one matching this machine will be uploaded with the scan ^(when --upload is active^).
+    echo the one matching this machine will be uploaded with the scan.
 )
 
 echo Working directory: %BASE_DIR%
@@ -160,7 +160,7 @@ if not errorlevel 1 goto :run_binary
 
 echo Requesting administrator rights for SMART/serial collection...
 set "ASSET_DEPLOY_CHILD_EXE=%BINARY_PATH%"
-set "ASSET_DEPLOY_CHILD_ARGS=%ATTACH_ARGS% %*"
+set "ASSET_DEPLOY_CHILD_ARGS=%UPLOAD_ARGS% %ATTACH_ARGS% %*"
 set "ELRC="
 for /f "usebackq delims=" %%R in (`powershell -NoProfile -Command "$exe = $env:ASSET_DEPLOY_CHILD_EXE; $a = $env:ASSET_DEPLOY_CHILD_ARGS; try { if ($a) { $p = Start-Process -FilePath $exe -ArgumentList $a -Verb RunAs -Wait -PassThru } else { $p = Start-Process -FilePath $exe -Verb RunAs -Wait -PassThru }; Write-Output $p.ExitCode } catch { Write-Output 'DECLINED' }"`) do set "ELRC=%%R"
 set "ASSET_DEPLOY_CHILD_EXE="
@@ -175,7 +175,7 @@ echo Elevation declined; continuing without it - SMART/serial fields will be emp
 echo Set ASSET_DEPLOY_ELEVATE=0 to silence this.
 
 :run_binary
-"%BINARY_PATH%" %ATTACH_ARGS% %*
+"%BINARY_PATH%" %UPLOAD_ARGS% %ATTACH_ARGS% %*
 set "RC=%ERRORLEVEL%"
 
 :finish
@@ -204,7 +204,7 @@ exit /b 0
 
 :probe_hash_url
 rem Only reached from the refusal path: report WHY the hash could not be fetched, so a
-rem bare "no SHA256" does not hide a wrong URL / an empty mirror (HTTP 404).
+rem bare "no SHA256" does not hide a wrong URL / an empty repository (HTTP 404).
 set "CODE="
 for /f "usebackq delims=" %%C in (`curl -sSL --connect-timeout 8 -o NUL -w "%%{http_code}" "%~1/%BINARY_NAME%.sha256" 2^>nul`) do set "CODE=%%C"
 if not defined CODE set "CODE=000"

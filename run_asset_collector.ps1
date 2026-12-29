@@ -11,19 +11,13 @@
 #     by default (UAC) and elevates ONLY the already-verified binary.  A declined prompt
 #     falls back to an un-elevated run.  ASSET_DEPLOY_ELEVATE=0 turns the request off.
 
+
 $ErrorActionPreference = "Stop"
 
 Write-Host "IP Collector - One-Click Runner" -ForegroundColor Cyan
 
 $explicitBaseUrl = $env:ASSET_DEPLOY_RELEASE_URL
 # NOTE: keep the URL list identical to run_asset_collector.bat / run_asset_collector.sh.
-$defaultRawBaseUrl = "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows"
-$defaultGhProxyOrgBaseUrl = "https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows"
-$defaultCdnGhProxyBaseUrl = "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows"
-$defaultHkGhProxyBaseUrl = "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows"
-$defaultCdnBaseUrl = "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/windows"
-$defaultGhProxyBaseUrl = "https://ghproxy.com/$defaultRawBaseUrl"
-
 $baseUrls = @()
 if ($explicitBaseUrl) {
     $baseUrls += $explicitBaseUrl
@@ -33,17 +27,33 @@ if ($explicitBaseUrl) {
     # Case-insensitive on/off parsing (audit DP-04).
     $cdnOff = @("0", "false", "no") -contains $useCdn.ToLowerInvariant()
     if ($cdnOff) {
-        $baseUrls += $defaultGhProxyOrgBaseUrl, $defaultCdnGhProxyBaseUrl, $defaultHkGhProxyBaseUrl, $defaultRawBaseUrl, $defaultCdnBaseUrl, $defaultGhProxyBaseUrl
+        $baseUrls += @(
+            "https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows",
+            "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows",
+            "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows",
+            "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows",
+            "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/windows",
+            "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows"
+        )
     } else {
-        $baseUrls += $defaultGhProxyOrgBaseUrl, $defaultCdnGhProxyBaseUrl, $defaultHkGhProxyBaseUrl, $defaultCdnBaseUrl, $defaultRawBaseUrl, $defaultGhProxyBaseUrl
+        $baseUrls += @(
+            "https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows",
+            "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows",
+            "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows",
+            "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/windows",
+            "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows",
+            "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows"
+        )
     }
 }
+
 
 $binaryName = "asset-collector.exe"
 $baseDir = Join-Path $env:LOCALAPPDATA "asset-collector"
 $binaryPath = Join-Path $baseDir $binaryName
 
-# Windows PowerShell 5.1 on older .NET defaults to TLS 1.0/1.1; GitHub requires TLS 1.2+ (audit DP-05).
+# Windows PowerShell 5.1 on older .NET defaults to TLS 1.0/1.1 (audit DP-05); this matters
+# as soon as the internal Gitea is served over HTTPS.
 try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 } catch {
@@ -168,6 +178,11 @@ if ($needDownload) {
     }
 }
 
+Write-Host "Working directory: $baseDir"
+
+$runArgs = @($args)
+
+
 # ---- Main-report pickup: a HWiNFO XML exported into the launch directory rides along ----
 # The collector looks for the main report in its OUTPUT directory by default, which is
 # $baseDir below - not the folder the operator launched from, where a hand-exported
@@ -178,18 +193,16 @@ $launchDir = (Get-Location).Path
 # A drive-root path ("G:\") ends in a backslash; quoted into the elevated child's
 # command line the collector reads \" as an escaped quote and --attach-dir arrives
 # mangled, so no report gets attached.  "G:\." names the same folder.
-if ($launchDir.EndsWith('')) { $launchDir = $launchDir + '.' }
-$attachArgs = @()
+if ($launchDir.EndsWith('\')) { $launchDir = $launchDir + '.' }
 if ($launchDir -and ($launchDir -ine $baseDir)) {
     $reports = @(Get-ChildItem -LiteralPath $launchDir -Filter "*.xml" -File -ErrorAction SilentlyContinue |
                  Where-Object { $_.Name -notlike "*-ip.xml" })
     if ($reports.Count -gt 0) {
-        $attachArgs = @("--attach-dir", $launchDir)
-        Write-Host ("Found {0} HWiNFO report file(s) in {1}; the one matching this machine will be uploaded with the scan (when --upload is active)." -f $reports.Count, $launchDir)
+        $runArgs += @("--attach-dir", $launchDir)
+        Write-Host ("Found {0} HWiNFO report file(s) in {1}; the one matching this machine will be uploaded with the scan." -f $reports.Count, $launchDir)
     }
 }
 
-Write-Host "Working directory: $baseDir"
 Write-Host "Starting IP Collector..." -ForegroundColor Green
 Push-Location $baseDir
 try {
@@ -206,7 +219,7 @@ try {
             # splatting, which hands the elements to Start-Process as ITS parameters and
             # fails with "cannot find a parameter matching '-no-db'".  Each argument is
             # quoted so paths containing spaces survive the round trip.
-            $childArgs = (@($args) + @($attachArgs) | ForEach-Object { '"' + $_ + '"' }) -join ' '
+            $childArgs = (@($runArgs) | ForEach-Object { '"' + $_ + '"' }) -join ' '
             if ($childArgs) {
                 $elevated = Start-Process -FilePath $binaryPath -ArgumentList $childArgs -Verb RunAs -Wait -PassThru
             } else {
@@ -219,7 +232,7 @@ try {
             Write-Host "SMART/serial fields will be empty.  Set ASSET_DEPLOY_ELEVATE=0 to silence this." -ForegroundColor Yellow
         }
     }
-    & $binaryPath @args @attachArgs
+    & $binaryPath @runArgs
     exit $LASTEXITCODE
 } finally {
     Pop-Location

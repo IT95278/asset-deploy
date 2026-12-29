@@ -1,0 +1,200 @@
+#!/bin/bash
+
+set -euo pipefail
+
+echo -e "\033[36mIP Collector - One-Click Runner\033[0m"
+
+# Standardized 2026-09-14 (audit DP-01/DP-03/DP-06/W2-03/W2-05/W2-09):
+#   - SHA256 verification REQUIRED before execution (fail-closed; escape hatch:
+#     ASSET_DEPLOY_ALLOW_UNVERIFIED=1 warns loudly and skips verification, or pin
+#     ASSET_DEPLOY_SHA256, or publish "<binary>.sha256" next to the binary).
+#   - Binary cached in ~/.cache/asset-collector; outputs land there (visible), no /tmp litter.
+#   - Exit code propagated via exec. Minimum-size gate on downloads (W2-09).
+#   - SMART data / serial numbers need root, so the runner asks for it by default (sudo)
+#     and elevates ONLY the already-verified binary.  A refused or unavailable sudo falls
+#     back to a rootless run.  ASSET_DEPLOY_ELEVATE=0 turns the request off.
+@@HEADER_UPLOAD_NOTE_SH@@
+# NOTE: keep the URL list identical to run_asset_collector.bat / run_asset_collector.ps1.
+
+@@URL_SETUP_SH@@
+
+BINARY_NAME="asset-collector"
+BASE_DIR="${HOME}/.cache/asset-collector"
+BINARY_PATH="$BASE_DIR/$BINARY_NAME"
+
+mkdir -p "$BASE_DIR"
+
+# ---- Determine expected SHA256 (fail-closed; audit W2-03: the escape hatch
+# warns loudly and proceeds without verification instead of refusing) ----
+EXPECTED_SHA=""
+EXPECTED_SRC=""
+if [ -n "${ASSET_DEPLOY_SHA256:-}" ]; then
+    EXPECTED_SHA="$(echo "$ASSET_DEPLOY_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+    EXPECTED_SRC="ASSET_DEPLOY_SHA256"
+elif [ "${ASSET_DEPLOY_ALLOW_UNVERIFIED:-0}" != "1" ]; then
+    for base in "${BASE_URLS[@]}"; do
+        if [ -n "$EXPECTED_SHA" ]; then break; fi
+        echo "  - Trying hash: $base/$BINARY_NAME.sha256"
+        hash_text="$(curl -fsSL --connect-timeout 8 "$base/$BINARY_NAME.sha256" 2>/dev/null || true)"
+        candidate="$(echo "$hash_text" | head -n1 | awk '{print tolower($1)}')"
+        # audit W2-08: accept only a full 64-hex-char digest
+        if echo "$candidate" | grep -Eq '^[0-9a-f]{64}$'; then
+            EXPECTED_SHA="$candidate"
+        fi
+    done
+    if [ -z "$EXPECTED_SHA" ]; then
+        echo
+        echo "SECURITY REFUSAL: no SHA256 available for $BINARY_NAME."
+        echo "  - publish $BINARY_NAME.sha256 (sha256sum format) next to the binary, or"
+        echo "  - set ASSET_DEPLOY_SHA256=<hash>, or"
+        echo "  - set ASSET_DEPLOY_ALLOW_UNVERIFIED=1 to accept an unverified binary explicitly."
+        # Probe only on the failure path: "no hash" must not hide a wrong URL, or a
+        # repository that has no content on this branch yet (HTTP 404).
+        for base in "${BASE_URLS[@]}"; do
+            # The fallback is an assignment, not part of the substitution: curl already
+            # prints 000 on a failed transfer, and appending another would yield "000000".
+            code="$(curl -sSL --connect-timeout 8 -o /dev/null -w '%{http_code}' \
+                "$base/$BINARY_NAME.sha256" 2>/dev/null)" || code="000"
+            [ -n "$code" ] || code="000"
+            if [ "$code" = "404" ]; then
+                echo "  - $base/$BINARY_NAME.sha256 -> HTTP 404: path/branch wrong, or the @@SOURCE_NOUN@@ has no content on this branch yet"
+            else
+                echo "  - $base/$BINARY_NAME.sha256 -> HTTP $code"
+            fi
+        done
+        exit 2
+    fi
+    EXPECTED_SRC="published .sha256"
+fi
+
+actual_sha_of() {
+    # sha256sum is missing on busybox-based images (audit W2-22); fall back to openssl.
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    elif command -v openssl >/dev/null 2>&1; then
+        openssl dgst -sha256 -r "$1" | awk '{print $1}'
+    else
+        echo ""
+    fi
+}
+
+# ---- Download only when the cached binary does not match the expected hash ----
+need_download=1
+if [ -f "$BINARY_PATH" ] && [ -n "$EXPECTED_SHA" ]; then
+    actual_sha="$(actual_sha_of "$BINARY_PATH")"
+    if [ "$actual_sha" = "$EXPECTED_SHA" ]; then
+        echo "Cached binary matches expected SHA256; skipping download."
+        need_download=0
+    else
+        # The published digest is the version oracle: a different local hash means the
+        # cached copy is not the published build (older, or built with other flags), so
+        # this is an update rather than a repair.
+        echo "Cached binary differs from the published build; re-downloading."
+        echo "  local : ${actual_sha:0:16}..."
+        echo "  remote: ${EXPECTED_SHA:0:16}...  ($EXPECTED_SRC)"
+    fi
+fi
+
+if [ "$need_download" -eq 1 ]; then
+    echo "Downloading $BINARY_NAME..."
+    ok=0
+    for base in "${BASE_URLS[@]}"; do
+        echo "  - Trying: $base/$BINARY_NAME"
+        for i in 1 2 3; do
+            # -# shows a progress bar for large downloads so users can see activity.
+            # speed-time/speed-limit help fail fast on very slow/stalled links.
+            if curl -fL -# \
+                --connect-timeout 8 \
+                --retry 2 \
+                --retry-delay 1 \
+                --speed-time 20 \
+                --speed-limit 10240 \
+                -o "$BINARY_PATH" \
+                "$base/$BINARY_NAME"; then
+                # Audit W2-09: some transports (notably file:// with a missing
+                # source) exit 0 with an empty file — gate on a minimum size.
+                size="$(wc -c < "$BINARY_PATH" 2>/dev/null || echo 0)"
+                if [ "${size:-0}" -ge 1000000 ]; then
+                    ok=1
+                    echo "    Downloaded: ${size} bytes"
+                    break
+                fi
+                echo "    Downloaded only ${size:-0} bytes; treating as failure"
+                rm -f "$BINARY_PATH"
+            fi
+            echo "    Download attempt $i/3 failed"
+            sleep 1
+        done
+        if [ "$ok" -eq 1 ]; then
+            break
+        fi
+    done
+    if [ "$ok" -ne 1 ]; then
+        echo -e "\033[31mDownload failed after 3 attempts\033[0m"
+        exit 1
+    fi
+
+    # ---- Verify BEFORE executing (audit DP-01; skipped only by ALLOW_UNVERIFIED) ----
+    if [ -n "$EXPECTED_SHA" ]; then
+        actual_sha="$(actual_sha_of "$BINARY_PATH")"
+        if [ "$actual_sha" != "$EXPECTED_SHA" ]; then
+            echo -e "\033[31mSHA256 MISMATCH (source: $EXPECTED_SRC)\033[0m"
+            echo "  expected: $EXPECTED_SHA"
+            echo "  actual:   $actual_sha"
+            rm -f "$BINARY_PATH"
+            exit 2
+        fi
+        echo -e "\033[32mSHA256 verified ($EXPECTED_SRC).\033[0m"
+    fi
+fi
+
+echo "Adding execute permission..."
+chmod +x "$BINARY_PATH"
+
+echo "Working directory: $BASE_DIR"
+
+RUN_ARGS=("$@")
+@@UPLOAD_BLOCK_SH@@
+
+# ---- Main-report pickup: a HWiNFO XML exported into the launch directory rides along ----
+# The collector searches its OUTPUT directory by default (= BASE_DIR below), not the
+# folder the operator launched from, where a hand-exported report actually lies.
+# This block only counts candidates; the collector still decides which one matches
+# this machine (name must contain the computer name, newest wins).
+LAUNCH_DIR="$PWD"
+if [ "$LAUNCH_DIR" != "$BASE_DIR" ]; then
+    attach_found=$(find "$LAUNCH_DIR" -maxdepth 1 -type f -iname '*.xml' ! -iname '*-ip.xml' 2>/dev/null | wc -l)
+    if [ "$attach_found" -gt 0 ]; then
+        RUN_ARGS+=(--attach-dir "$LAUNCH_DIR")
+        echo "Found $attach_found HWiNFO report file(s) in $LAUNCH_DIR; the one matching this machine will be uploaded with the scan."
+    fi
+fi
+
+echo -e "\033[32mStarting IP Collector...\033[0m"
+cd "$BASE_DIR"
+
+# ---- Elevation: SMART data / serial numbers need root (see README) ----
+# Only the already-verified binary is elevated; this script stays user-level, so the
+# download + verify step above never holds the privilege.  ASSET_DEPLOY_ELEVATE=0 opts
+# out; a refused or unavailable sudo falls back to an un-elevated run.
+ELEVATE="$(echo "${ASSET_DEPLOY_ELEVATE:-1}" | tr '[:upper:]' '[:lower:]')"
+if [ "$ELEVATE" != "0" ] && [ "$ELEVATE" != "false" ] && [ "$ELEVATE" != "no" ] && [ "$(id -u)" -ne 0 ]; then
+    if command -v sudo >/dev/null 2>&1; then
+        echo "Requesting root for SMART/serial collection (sudo)..."
+        # stdin may be the script itself ("curl | bash"), so let sudo read the password
+        # from the terminal.  -E keeps HOME, so the cache dir stays the invoking user's.
+        # ${RUN_ARGS[@]+...} keeps "set -u" happy when the array is empty
+        # (ASSET_DEPLOY_UPLOAD=0 and no arguments); bare "${RUN_ARGS[@]}" would trip it.
+        if sudo -n true 2>/dev/null; then
+            exec sudo -E "./$BINARY_NAME" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"}
+        elif [ -r /dev/tty ]; then
+            exec sudo -E "./$BINARY_NAME" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"} </dev/tty
+        fi
+        echo "sudo needs a password but no terminal is available; continuing without root."
+    else
+        echo "sudo not found; continuing without root."
+    fi
+    echo "SMART/serial fields will be empty.  Set ASSET_DEPLOY_ELEVATE=0 to silence this."
+fi
+
+exec "./$BINARY_NAME" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"}

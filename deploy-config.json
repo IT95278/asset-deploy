@@ -1,0 +1,43 @@
+{
+  "channel": "public",
+  "source_noun": "mirror",
+  "default_upload_url": "",
+  "platforms": {
+    "windows": {
+      "base_urls": [
+        "https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows",
+        "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows",
+        "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows",
+        "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/windows",
+        "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows",
+        "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows"
+      ],
+      "base_urls_cdn_off": [
+        "https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows",
+        "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows",
+        "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/windows",
+        "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows",
+        "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/windows",
+        "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/windows"
+      ]
+    },
+    "linux": {
+      "base_urls": [
+        "https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux",
+        "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux",
+        "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux",
+        "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux",
+        "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux",
+        "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux"
+      ],
+      "base_urls_cdn_off": [
+        "https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux",
+        "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux",
+        "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux",
+        "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux",
+        "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux",
+        "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux"
+      ]
+    }
+  }
+}

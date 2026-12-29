@@ -129,12 +129,13 @@ curl -fsSL https://raw.githubusercontent.com/IT95278/asset-deploy/main/run_asset
 
 ## 构建交付（更新 bin）
 
-`asset-deploy` 仓库本身主要存放“编译好的 asset-collector 二进制”，不包含独立构建流程。
+`asset-deploy` 仓库本身主要存放“编译好的 asset-collector 二进制”与部署脚本，不包含独立构建流程。
+推荐在工作区根执行发布列车 `python scripts/publish_release.py`（见根 `README.md`「发布与版本清单」）：
+它复制两侧构建产物、更新 `.sha256`、同步 `HWiNFO64/dll` 副本，并回写 `release-bom.json` 与
+`docs/architecture/COMPATIBILITY-MATRIX.md`。自检：`python scripts/check_conventions.py`（C40/C41）与
+Windows/Linux 门禁。
 
-当你需要更新客户端版本时，按以下顺序操作：
-
-1. 在 `asset-collector` 仓库完成构建（见 [../asset-collector/docs/BUILD.md](../asset-collector/docs/BUILD.md)，含复制到本仓库 bin/ 的完整命令）。
-2. **重新生成同名的 `.sha256`**（这一步是发布的一部分，不是可选项）：
+**二进制与 `.sha256` 必须成对替换**（发布列车会自动处理）。手工应急时命令如下：
 
 ```powershell
 # Windows（PowerShell）
@@ -147,11 +148,14 @@ Set-Content -NoNewline -Encoding ascii "bin\windows\asset-collector.exe.sha256" 
 ( cd bin/linux && printf '%s  asset-collector\n' "$(sha256sum asset-collector | cut -d' ' -f1)" > asset-collector.sha256 )
 ```
 
-3. 自检（两条都要 PASS）：
+### 部署脚本模板（禁止手改生成物）
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File ..\scripts\build_all.ps1   # 第 8 节 published binaries vs .sha256
-```
+`run_asset_collector.{ps1,bat,sh}` 由共享模板与配置生成，不要直接编辑：
+
+- 模板：`templates/run_asset_collector.{ps1,sh,bat}.tmpl`（公网仓库统一维护）
+- 本仓配置：`deploy-config.json`（GitHub/CDN 镜像列表、无默认上传目标）
+- 重新生成（工作区根）：`python scripts/generate_deploy_scripts.py`（会同时生成 `asset-deploy-IT`，若该目录存在）
+- 修改配置或模板后必须重新生成并提交六个脚本；`check_conventions.py` C42 检查生成物不漂移。
 
 ### 为什么必须重生成哈希
 
