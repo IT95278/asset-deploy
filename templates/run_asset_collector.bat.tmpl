@@ -128,9 +128,10 @@ echo Starting IP Collector...
 pushd "%BASE_DIR%"
 
 rem ---- Elevation: SMART data / serial numbers need administrator rights (see README) ----
-rem Only the verified binary is elevated; this script stays user-level, so the download +
-rem verify above never holds the privilege.  ASSET_DEPLOY_ELEVATE=0 opts out; a declined
-rem UAC prompt falls back to an un-elevated run.
+rem The collector embeds a requireAdministrator UAC manifest.  Only the verified binary
+rem is elevated; this script stays user-level, so the download + verify above never holds
+rem the privilege.  ASSET_DEPLOY_ELEVATE=0 opts out; a declined UAC prompt falls back to
+rem a standard-user run via RunAsInvoker in :run_binary.
 rem
 rem The child's exit code comes back on stdout, not as our exit code: "if errorlevel N"
 rem tests ">= N", so a crashed child (e.g. 0xC0000005) would look like a sentinel value.
@@ -160,8 +161,23 @@ echo Elevation declined; continuing without it - SMART/serial fields will be emp
 echo Set ASSET_DEPLOY_ELEVATE=0 to silence this.
 
 :run_binary
+rem A direct CreateProcess from a non-elevated token fails with ERROR_ELEVATION_REQUIRED
+rem (740) because of the requireAdministrator manifest.  RunAsInvoker keeps the caller's
+rem token for this launch only, so the collector degrades to standard-user mode.
+set "OLD_COMPAT="
+if defined __COMPAT_LAYER set "OLD_COMPAT=%__COMPAT_LAYER%"
+net session >nul 2>&1
+if not errorlevel 1 goto :run_binary_exec
+set "__COMPAT_LAYER=RunAsInvoker"
+:run_binary_exec
 "%BINARY_PATH%" %UPLOAD_ARGS% %ATTACH_ARGS% %*
 set "RC=%ERRORLEVEL%"
+if defined OLD_COMPAT (
+    set "__COMPAT_LAYER=%OLD_COMPAT%"
+) else (
+    set "__COMPAT_LAYER="
+)
+set "OLD_COMPAT="
 
 :finish
 popd

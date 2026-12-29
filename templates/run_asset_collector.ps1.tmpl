@@ -177,9 +177,10 @@ Write-Host "Starting IP Collector..." -ForegroundColor Green
 Push-Location $baseDir
 try {
     # ---- Elevation: SMART data / serial numbers need administrator rights (see README) ----
-    # Only the verified binary is elevated; the download + verify above stays user-level,
-    # so that step never holds the privilege.  ASSET_DEPLOY_ELEVATE=0 opts out; a declined
-    # UAC prompt falls back to an un-elevated run.
+    # The collector embeds a requireAdministrator UAC manifest.  Only the verified binary
+    # is elevated; the download + verify above stays user-level, so that step never holds
+    # the privilege.  ASSET_DEPLOY_ELEVATE=0 opts out; a declined UAC prompt falls back to
+    # a standard-user run via the RunAsInvoker compatibility layer below.
     $elevateWanted = $env:ASSET_DEPLOY_ELEVATE -notmatch '^(?i:0|false|no)$'
     $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     if ($elevateWanted -and -not $isAdmin) {
@@ -202,8 +203,22 @@ try {
             Write-Host "SMART/serial fields will be empty.  Set ASSET_DEPLOY_ELEVATE=0 to silence this." -ForegroundColor Yellow
         }
     }
-    & $binaryPath @runArgs
-    exit $LASTEXITCODE
+    # Direct CreateProcess from a non-elevated token fails with ERROR_ELEVATION_REQUIRED
+    # (740) because of the requireAdministrator manifest.  The opt-out / declined-UAC
+    # fallback uses RunAsInvoker for this launch only, so the collector runs with the
+    # caller's token and degrades to standard-user mode with its normal notice.
+    $prevCompatLayer = $env:__COMPAT_LAYER
+    if (-not $isAdmin) { $env:__COMPAT_LAYER = "RunAsInvoker" }
+    try {
+        & $binaryPath @runArgs
+        exit $LASTEXITCODE
+    } finally {
+        if ($null -eq $prevCompatLayer) {
+            Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue
+        } else {
+            $env:__COMPAT_LAYER = $prevCompatLayer
+        }
+    }
 } finally {
     Pop-Location
 }
