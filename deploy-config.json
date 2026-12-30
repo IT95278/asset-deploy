@@ -38,6 +38,24 @@
         "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux",
         "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux"
       ]
+    },
+    "freebsd": {
+      "base_urls": [
+        "https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd",
+        "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/freebsd",
+        "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/freebsd",
+        "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/freebsd",
+        "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd",
+        "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd"
+      ],
+      "base_urls_cdn_off": [
+        "https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd",
+        "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/freebsd",
+        "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/freebsd",
+        "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd",
+        "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/freebsd",
+        "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd"
+      ]
     }
   }
 }

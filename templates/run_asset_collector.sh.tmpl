@@ -13,89 +13,102 @@ echo -e "\033[36mIP Collector - One-Click Runner\033[0m"
 #   - SMART data / serial numbers need root, so the runner asks for it by default (sudo)
 #     and elevates ONLY the already-verified binary.  A refused or unavailable sudo falls
 #     back to a rootless run.  ASSET_DEPLOY_ELEVATE=0 turns the request off.
-#   - Linux binary variant selection (before download/hash verification):
-#     glibc >= 2.38 uses asset-collector; older glibc (CentOS 7 / 2.17, 2.28, 2.31…)
-#     or an undetectable libc falls back to asset-collector-legacy (glibc 2.17
-#     baseline, static libstdc++/libgcc).  ASSET_DEPLOY_LINUX_VARIANT=modern|legacy
-#     overrides the probe for diagnostics/testing.
+#   - Platform/ABI selection (before any download/hash verification):
+#     FreeBSD (`uname -s` == FreeBSD) uses the FreeBSD ELF from bin/freebsd and
+#     never enters the Linux glibc branch; Linux uses glibc >= 2.38 asset-collector,
+#     older glibc (CentOS 7 / 2.17, 2.28, 2.31…) or an undetectable libc falls
+#     back to asset-collector-legacy (glibc 2.17 baseline, static libstdc++/libgcc).
+#     ASSET_DEPLOY_LINUX_VARIANT=modern|legacy overrides the Linux probe only.
 @@HEADER_UPLOAD_NOTE_SH@@
 # NOTE: keep the URL list identical to run_asset_collector.bat / run_asset_collector.ps1.
 
 @@URL_SETUP_SH@@
 
-# ---- Select the Linux binary for this host's libc (before any download/verify) ----
-# Modern builds are linked against glibc 2.38 (GCC 14 / Ubuntu 24.04 baseline); the
-# legacy build keeps a glibc 2.17 symbol baseline with static libstdc++/libgcc so it
-# also runs on CentOS 7 and other older distributions.  Keep this threshold in sync
-# with the published modern asset-collector (objdump -T max GLIBC_*).
-MODERN_MIN_GLIBC_MAJOR=2
-MODERN_MIN_GLIBC_MINOR=38
+# ---- Platform/ABI selection (before any download/verify) ----
+UNAME_S="$(uname -s 2>/dev/null || echo unknown)"
 
-LIBC_KIND="unknown"
-GLIBC_VERSION=""
-if command -v getconf >/dev/null 2>&1; then
-    libc_line="$(getconf GNU_LIBC_VERSION 2>/dev/null || true)"
-    case "$libc_line" in
-        glibc\ *)
-            GLIBC_VERSION="$(echo "$libc_line" | awk '{print $2}' | grep -E '^[0-9]+\.[0-9]+' || true)"
-            [ -n "$GLIBC_VERSION" ] && LIBC_KIND="glibc"
-            ;;
-    esac
-fi
-if [ "$LIBC_KIND" != "glibc" ] && command -v ldd >/dev/null 2>&1; then
-    # BusyBox images may have ldd without --version, or ldd may fail; never abort.
-    ldd_line="$(ldd --version 2>&1 | head -n1 || true)"
-    case "$ldd_line" in
-        *musl*)
-            LIBC_KIND="musl"
-            ;;
-        *GLIBC*|*glibc*|*"GNU C Library"*|*"GNU libc"*)
-            GLIBC_VERSION="$(echo "$ldd_line" | grep -Eo '[0-9]+\.[0-9]+' | head -n1 || true)"
-            [ -n "$GLIBC_VERSION" ] && LIBC_KIND="glibc"
-            ;;
-    esac
-fi
+if [ "$UNAME_S" = "FreeBSD" ]; then
+    # FreeBSD ELF is a different ABI from Linux: never run glibc detection or
+    # fall back to a Linux executable here.
+    BASE_URLS=("${FREEBSD_BASE_URLS[@]}")
+    SELECTED_VARIANT="freebsd"
+    BINARY_NAME="asset-collector"
+    echo "Detected FreeBSD → using asset-collector (freebsd)"
+else
+    # ---- Select the Linux binary for this host's libc (before any download/verify) ----
+    # Modern builds are linked against glibc 2.38 (GCC 14 / Ubuntu 24.04 baseline); the
+    # legacy build keeps a glibc 2.17 symbol baseline with static libstdc++/libgcc so it
+    # also runs on CentOS 7 and other older distributions.  Keep this threshold in sync
+    # with the published modern asset-collector (objdump -T max GLIBC_*).
+    MODERN_MIN_GLIBC_MAJOR=2
+    MODERN_MIN_GLIBC_MINOR=38
 
-glibc_meets_modern() {
-    local ver="$1" major minor
-    major="${ver%%.*}"
-    minor="${ver#*.}"
-    minor="${minor%%.*}"
-    [ "$major" -gt "$MODERN_MIN_GLIBC_MAJOR" ] 2>/dev/null && return 0
-    [ "$major" -eq "$MODERN_MIN_GLIBC_MAJOR" ] 2>/dev/null || return 1
-    [ "$minor" -ge "$MODERN_MIN_GLIBC_MINOR" ] 2>/dev/null
-}
+    LIBC_KIND="unknown"
+    GLIBC_VERSION=""
+    if command -v getconf >/dev/null 2>&1; then
+        libc_line="$(getconf GNU_LIBC_VERSION 2>/dev/null || true)"
+        case "$libc_line" in
+            glibc\ *)
+                GLIBC_VERSION="$(echo "$libc_line" | awk '{print $2}' | grep -E '^[0-9]+\.[0-9]+' || true)"
+                [ -n "$GLIBC_VERSION" ] && LIBC_KIND="glibc"
+                ;;
+        esac
+    fi
+    if [ "$LIBC_KIND" != "glibc" ] && command -v ldd >/dev/null 2>&1; then
+        # BusyBox images may have ldd without --version, or ldd may fail; never abort.
+        ldd_line="$(ldd --version 2>&1 | head -n1 || true)"
+        case "$ldd_line" in
+            *musl*)
+                LIBC_KIND="musl"
+                ;;
+            *GLIBC*|*glibc*|*"GNU C Library"*|*"GNU libc"*)
+                GLIBC_VERSION="$(echo "$ldd_line" | grep -Eo '[0-9]+\.[0-9]+' | head -n1 || true)"
+                [ -n "$GLIBC_VERSION" ] && LIBC_KIND="glibc"
+                ;;
+        esac
+    fi
 
-VARIANT_OVERRIDE="$(echo "${ASSET_DEPLOY_LINUX_VARIANT:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
-SELECTED_VARIANT=""
-if [ "$VARIANT_OVERRIDE" = "modern" ] || [ "$VARIANT_OVERRIDE" = "legacy" ]; then
-    SELECTED_VARIANT="$VARIANT_OVERRIDE"
-    echo "Linux variant: $SELECTED_VARIANT (ASSET_DEPLOY_LINUX_VARIANT override)"
-elif [ -n "$VARIANT_OVERRIDE" ] && [ "$VARIANT_OVERRIDE" != "auto" ]; then
-    echo "Warning: ignoring ASSET_DEPLOY_LINUX_VARIANT='$VARIANT_OVERRIDE' (expected modern|legacy); auto-detecting."
-fi
-if [ -z "$SELECTED_VARIANT" ]; then
-    if [ "$LIBC_KIND" = "glibc" ] && [ -n "$GLIBC_VERSION" ]; then
-        if glibc_meets_modern "$GLIBC_VERSION"; then
-            SELECTED_VARIANT="modern"
+    glibc_meets_modern() {
+        local ver="$1" major minor
+        major="${ver%%.*}"
+        minor="${ver#*.}"
+        minor="${minor%%.*}"
+        [ "$major" -gt "$MODERN_MIN_GLIBC_MAJOR" ] 2>/dev/null && return 0
+        [ "$major" -eq "$MODERN_MIN_GLIBC_MAJOR" ] 2>/dev/null || return 1
+        [ "$minor" -ge "$MODERN_MIN_GLIBC_MINOR" ] 2>/dev/null
+    }
+
+    VARIANT_OVERRIDE="$(echo "${ASSET_DEPLOY_LINUX_VARIANT:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+    SELECTED_VARIANT=""
+    if [ "$VARIANT_OVERRIDE" = "modern" ] || [ "$VARIANT_OVERRIDE" = "legacy" ]; then
+        SELECTED_VARIANT="$VARIANT_OVERRIDE"
+        echo "Linux variant: $SELECTED_VARIANT (ASSET_DEPLOY_LINUX_VARIANT override)"
+    elif [ -n "$VARIANT_OVERRIDE" ] && [ "$VARIANT_OVERRIDE" != "auto" ]; then
+        echo "Warning: ignoring ASSET_DEPLOY_LINUX_VARIANT='$VARIANT_OVERRIDE' (expected modern|legacy); auto-detecting."
+    fi
+    if [ -z "$SELECTED_VARIANT" ]; then
+        if [ "$LIBC_KIND" = "glibc" ] && [ -n "$GLIBC_VERSION" ]; then
+            if glibc_meets_modern "$GLIBC_VERSION"; then
+                SELECTED_VARIANT="modern"
+            else
+                SELECTED_VARIANT="legacy"
+            fi
+            echo "Detected glibc $GLIBC_VERSION → using $([ "$SELECTED_VARIANT" = "modern" ] && echo asset-collector || echo asset-collector-legacy)"
+        elif [ "$LIBC_KIND" = "musl" ]; then
+            echo "Detected musl libc (not glibc); this package ships glibc executables only."
+            echo "Falling back to the glibc 2.17 legacy build; if it cannot start on musl, install a glibc-based runner."
+            SELECTED_VARIANT="legacy"
         else
+            echo "Could not detect a glibc version (getconf/ldd unavailable or unrecognized);"
+            echo "falling back to the glibc 2.17 legacy build."
             SELECTED_VARIANT="legacy"
         fi
-        echo "Detected glibc $GLIBC_VERSION → using $([ "$SELECTED_VARIANT" = "modern" ] && echo asset-collector || echo asset-collector-legacy)"
-    elif [ "$LIBC_KIND" = "musl" ]; then
-        echo "Detected musl libc (not glibc); this package ships glibc executables only."
-        echo "Falling back to the glibc 2.17 legacy build; if it cannot start on musl, install a glibc-based runner."
-        SELECTED_VARIANT="legacy"
-    else
-        echo "Could not detect a glibc version (getconf/ldd unavailable or unrecognized);"
-        echo "falling back to the glibc 2.17 legacy build."
-        SELECTED_VARIANT="legacy"
     fi
-fi
-if [ "$SELECTED_VARIANT" = "modern" ]; then
-    BINARY_NAME="asset-collector"
-else
-    BINARY_NAME="asset-collector-legacy"
+    if [ "$SELECTED_VARIANT" = "modern" ]; then
+        BINARY_NAME="asset-collector"
+    else
+        BINARY_NAME="asset-collector-legacy"
+    fi
 fi
 BASE_DIR="${HOME}/.cache/asset-collector"
 BINARY_PATH="$BASE_DIR/$BINARY_NAME"

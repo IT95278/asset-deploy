@@ -13,12 +13,26 @@ asset-collector 一键部署工具
 三个一键脚本（bat/ps1/sh）在执行下载的二进制前**必须通过 SHA256 校验**，否则拒绝运行（exit 2）。校验来源按优先级：
 
 1. 环境变量 `ASSET_DEPLOY_SHA256=<hash>`（发布方/运维固定的哈希，最强）；
-2. 下载服务器上与二进制同目录发布的 `asset-collector.exe.sha256` / `asset-collector.sha256` / `asset-collector-legacy.sha256`（sha256sum 格式：`<hash>  <文件名>`；Linux 按目标机 glibc 选用哪一个，见下文「Linux 双版本自动选择」）；
+2. 下载服务器上与二进制同目录发布的 `asset-collector.exe.sha256` / `asset-collector.sha256` / `asset-collector-legacy.sha256`（sha256sum 格式：`<hash>  <文件名>`；FreeBSD 用 `bin/freebsd/asset-collector`，Linux 按目标机 glibc 选用现代版/legacy，见下文「平台自动选择」）；
 3. 显式逃生开关 `ASSET_DEPLOY_ALLOW_UNVERIFIED=1`（接受未校验二进制，仅限临时调试）。
 
 **发布新版本时的义务**：把 `<binary>.sha256`（sha256sum 格式）与二进制一起上传到所有下载镜像。缓存命中（哈希一致）时跳过下载；哈希不匹配时删除本地缓存并拒绝执行。
 
 脚本产物统一落地在 `%LOCALAPPDATA%\asset-collector`（Windows）/ `~/.cache/asset-collector`（Linux）；采集输出的 XML/DB 也在这里，无需自行做缓存。
+
+## 平台自动选择（FreeBSD / Linux）
+
+`run_asset_collector.sh` 在任何下载/哈希校验之前先判断 `uname -s`：
+
+- **FreeBSD**（TrueNAS CORE 13.3 等）：输出 `Detected FreeBSD → using asset-collector (freebsd)`，只从
+  `platforms.freebsd` 的 URL 列表（`bin/freebsd/asset-collector` 与同名 `.sha256`）下载，**不执行**
+  `getconf`/`ldd` glibc 探测，也**不会**回退到 Linux ELF（FreeBSD 上 `Exec format error` 不可运行）；
+  `ASSET_DEPLOY_LINUX_VARIANT` 对 FreeBSD 无效。产物为 FreeBSD 13.3 amd64 ELF，仅依赖 FreeBSD base
+  共享库（`libc.so.7`/`libc++.so.1`/`libcxxrt.so.1`/`libthr.so.3`/`libm.so.5`/`libgcc_s.so.1`）。
+- **Linux**：继续按下面「Linux 双版本自动选择」探测 glibc 选择现代版或 legacy。
+
+两个平台都使用 fail-closed 的 `.sha256` 校验与独立缓存路径（FreeBSD 为
+`~/.cache/asset-collector/asset-collector`，对应下载目录 `bin/freebsd`，不会与 Linux 镜像混淆）。
 
 ## Linux 双版本自动选择（CentOS 7 / glibc 2.17）
 
@@ -42,6 +56,8 @@ SHA256、下载 URL、缓存路径都跟随选中的 `BINARY_NAME`：`~/.cache/a
 与 `~/.cache/asset-collector/asset-collector-legacy` 各自独立；缓存命中时比较的是**所选版本**的
 已发布哈希，旧的或不匹配的缓存会被重新下载并校验。Windows 的 ps1/bat 脚本不受影响（仍只有
 `asset-collector.exe`）。
+FreeBSD 与 Linux 的 URL 列表分别由 `deploy-config.json` 的 `platforms.linux` / `platforms.freebsd`
+生成（模板中的 `BASE_URLS` / `FREEBSD_BASE_URLS`）；设置 `ASSET_DEPLOY_RELEASE_URL` 时两者都指向该地址。
 
 ## 权限（管理员 / root）
 
@@ -56,7 +72,7 @@ Linux 走 `sudo`。设计上只提权**那个已通过 SHA256 校验的二进制
 | 平台 | 行为 |
 |---|---|
 | Windows（bat / ps1） | 已在管理员会话中则直接用（无需第二次 UAC）；否则 `Start-Process -Verb RunAs` 提权运行二进制，子进程退出码回传给调用方（仅一次 UAC） |
-| Linux（sh） | 已是 root 则直接用；否则 `sudo -E` 运行二进制（`-E` 保留 `HOME`，缓存与输出仍在调用者的家目录）。管道执行时 `sudo` 的密码从 `/dev/tty` 读取，不会被管道吃掉 |
+| Linux / FreeBSD（sh） | 已是 root 则直接用；否则 `sudo -E` 运行二进制（`-E` 保留 `HOME`，缓存与输出仍在调用者的家目录）。管道执行时 `sudo` 的密码从 `/dev/tty` 读取，不会被管道吃掉。FreeBSD 未安装 `sudo` 时降级为普通权限运行（SMART/DCMD 字段留空） |
 
 **被拒绝或不可用时不会失败**：UAC 被拒、`sudo` 需要密码但没有终端、系统里没有 `sudo` —— 都会打印原因并
 **降级为普通权限继续采集**（只是 SMART 字段为空）。Windows 的降级路径会为该次启动设置
@@ -152,7 +168,7 @@ curl -fsSL https://raw.githubusercontent.com/IT95278/asset-deploy/main/run_asset
 - ✅ **下载即校验** - 二进制 SHA256 校验 fail-closed（见上文安全模型），多镜像故障切换
 - ✅ **托管链路清晰** - 终端二进制由 GitHub 托管分发（SHA256 校验兜底），代码与产物同源可追溯
 - ✅ **自动更新** - 每次运行自动获取最新版本
-- ✅ **跨平台支持** - 同时支持 Windows 和 Linux
+- ✅ **跨平台支持** - 支持 Windows、Linux 与 FreeBSD（TrueNAS CORE 13.3）
 
 ## 构建交付（更新 bin）
 
@@ -246,5 +262,6 @@ Windows 客户端可先用浏览器打开 `http://<server-ip>:35500/` 确认连�
 - `bin/windows/asset-collector.exe` - Windows 版本
 - `bin/linux/asset-collector` - Linux 现代版（glibc ≥ 2.38）
 - `bin/linux/asset-collector-legacy` - Linux 兼容旧版（glibc 2.17 基线，CentOS 7）
+- `bin/freebsd/asset-collector` - FreeBSD 13.3 amd64 / TrueNAS CORE 13.3（ELF64 FreeBSD，仅依赖 base 库）
 
-更新版本只需覆盖重新推送即可；Linux 两个版本及其 `.sha256` 必须一起发布（`scripts/publish_release.py` 自动处理）。
+更新版本只需覆盖重新推送即可；Linux 两个版本与 FreeBSD 产物及其 `.sha256` 必须一起发布（`scripts/publish_release.py` 自动处理）。
