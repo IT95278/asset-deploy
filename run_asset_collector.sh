@@ -43,7 +43,7 @@ if [ -n "${ASSET_DEPLOY_SHA256:-}" ]; then
     EXPECTED_SHA="$(echo "$ASSET_DEPLOY_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
     EXPECTED_SRC="ASSET_DEPLOY_SHA256"
 elif [ "${ASSET_DEPLOY_ALLOW_UNVERIFIED:-0}" != "1" ]; then
-    for base in "${BASE_URLS[@]}"; do
+    for base in ${BASE_URLS[@]+"${BASE_URLS[@]}"}; do
         if [ -n "$EXPECTED_SHA" ]; then break; fi
         echo "  - Trying hash: $base/$BINARY_NAME.sha256"
         hash_text="$(curl -fsSL --connect-timeout 8 "$base/$BINARY_NAME.sha256" 2>/dev/null || true)"
@@ -61,7 +61,7 @@ elif [ "${ASSET_DEPLOY_ALLOW_UNVERIFIED:-0}" != "1" ]; then
         echo "  - set ASSET_DEPLOY_ALLOW_UNVERIFIED=1 to accept an unverified binary explicitly."
         # Probe only on the failure path: "no hash" must not hide a wrong URL, or a
         # repository that has no content on this branch yet (HTTP 404).
-        for base in "${BASE_URLS[@]}"; do
+        for base in ${BASE_URLS[@]+"${BASE_URLS[@]}"}; do
             # The fallback is an assignment, not part of the substitution: curl already
             # prints 000 on a failed transfer, and appending another would yield "000000".
             code="$(curl -sSL --connect-timeout 8 -o /dev/null -w '%{http_code}' \
@@ -109,7 +109,7 @@ fi
 if [ "$need_download" -eq 1 ]; then
     echo "Downloading $BINARY_NAME..."
     ok=0
-    for base in "${BASE_URLS[@]}"; do
+    for base in ${BASE_URLS[@]+"${BASE_URLS[@]}"}; do
         echo "  - Trying: $base/$BINARY_NAME"
         for i in 1 2 3; do
             # -# shows a progress bar for large downloads so users can see activity.
@@ -164,7 +164,13 @@ chmod +x "$BINARY_PATH"
 
 echo "Working directory: $BASE_DIR"
 
-RUN_ARGS=("$@")
+# bash < 4.4 with `set -u` errors on "${RUN_ARGS[@]}" when an array is empty.
+# Initialize conditionally and only ever expand arrays with the safe
+# ${arr[@]+"${arr[@]}"} form (also handles the optional upload-block append).
+RUN_ARGS=()
+if [ "$#" -gt 0 ]; then
+    RUN_ARGS=("$@")
+fi
 
 
 # ---- Main-report pickup: a HWiNFO XML exported into the launch directory rides along ----
@@ -174,9 +180,12 @@ RUN_ARGS=("$@")
 # this machine (name must contain the computer name, newest wins).
 LAUNCH_DIR="$PWD"
 if [ "$LAUNCH_DIR" != "$BASE_DIR" ]; then
-    attach_found=$(find "$LAUNCH_DIR" -maxdepth 1 -type f -iname '*.xml' ! -iname '*-ip.xml' 2>/dev/null | wc -l)
+    # `set -o pipefail` + `set -e`: an unreadable launch dir must not abort the
+    # runner; keep the previous count semantics (0 when find cannot read it).
+    attach_found=$({ find "$LAUNCH_DIR" -maxdepth 1 -type f -iname '*.xml' ! -iname '*-ip.xml' 2>/dev/null || true; } | wc -l | tr -d '[:space:]')
+    attach_found=${attach_found:-0}
     if [ "$attach_found" -gt 0 ]; then
-        RUN_ARGS+=(--attach-dir "$LAUNCH_DIR")
+        RUN_ARGS=(${RUN_ARGS[@]+"${RUN_ARGS[@]}"} --attach-dir "$LAUNCH_DIR")
         echo "Found $attach_found HWiNFO report file(s) in $LAUNCH_DIR; the one matching this machine will be uploaded with the scan."
     fi
 fi
