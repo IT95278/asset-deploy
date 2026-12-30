@@ -13,12 +13,35 @@ asset-collector 一键部署工具
 三个一键脚本（bat/ps1/sh）在执行下载的二进制前**必须通过 SHA256 校验**，否则拒绝运行（exit 2）。校验来源按优先级：
 
 1. 环境变量 `ASSET_DEPLOY_SHA256=<hash>`（发布方/运维固定的哈希，最强）；
-2. 下载服务器上与二进制同目录发布的 `asset-collector.exe.sha256` / `asset-collector.sha256`（sha256sum 格式：`<hash>  <文件名>`）；
+2. 下载服务器上与二进制同目录发布的 `asset-collector.exe.sha256` / `asset-collector.sha256` / `asset-collector-legacy.sha256`（sha256sum 格式：`<hash>  <文件名>`；Linux 按目标机 glibc 选用哪一个，见下文「Linux 双版本自动选择」）；
 3. 显式逃生开关 `ASSET_DEPLOY_ALLOW_UNVERIFIED=1`（接受未校验二进制，仅限临时调试）。
 
 **发布新版本时的义务**：把 `<binary>.sha256`（sha256sum 格式）与二进制一起上传到所有下载镜像。缓存命中（哈希一致）时跳过下载；哈希不匹配时删除本地缓存并拒绝执行。
 
 脚本产物统一落地在 `%LOCALAPPDATA%\asset-collector`（Windows）/ `~/.cache/asset-collector`（Linux）；采集输出的 XML/DB 也在这里，无需自行做缓存。
+
+## Linux 双版本自动选择（CentOS 7 / glibc 2.17）
+
+Linux 发布两个可执行文件（同一源码、同一 CLI/采集行为）：
+
+| 文件 | 最低运行环境 | 说明 |
+|---|---|---|
+| `asset-collector` | **glibc ≥ 2.38**（Ubuntu 24.04 等现代发行版） | 现代构建（GCC 14，动态 libstdc++/libgcc） |
+| `asset-collector-legacy` | **glibc ≥ 2.17**（CentOS 7 / RHEL 7 等旧系统） | glibc 2.17 sysroot 构建，静态链接 libstdc++/libgcc，`objdump -T` 无 GLIBCXX/CXXABI 动态依赖 |
+
+`run_asset_collector.sh` 在**任何下载/哈希校验之前**先探测本机 libc 并打印选择结果：
+
+1. 优先 `getconf GNU_LIBC_VERSION`；失败或输出不是 glibc 时回退 `ldd --version`（兼容 BusyBox/旧系统，命令缺失或报错不会中断脚本）。
+2. glibc 版本满足 `MODERN_MIN_GLIBC_MAJOR.MINOR`（脚本内常量，当前为 `2.38`）→ 使用 `asset-collector`，否则 → `asset-collector-legacy`；输出形如
+   `Detected glibc 2.17 → using asset-collector-legacy`。
+3. 检测不到 libc 版本、或检测到 musl（Alpine 等）时，打印提示并**回退 legacy**（glibc 2.17 基线对老系统覆盖最广；musl 不是 glibc，若 legacy 也无法启动会明确提示需改用 glibc 环境）。
+4. 排障/测试可用环境变量强制选择（跳过探测，仍会校验对应版本的 `.sha256`）：
+   `ASSET_DEPLOY_LINUX_VARIANT=modern|legacy`（大小写不敏感；其他值打印警告后回到自动探测）。
+
+SHA256、下载 URL、缓存路径都跟随选中的 `BINARY_NAME`：`~/.cache/asset-collector/asset-collector`
+与 `~/.cache/asset-collector/asset-collector-legacy` 各自独立；缓存命中时比较的是**所选版本**的
+已发布哈希，旧的或不匹配的缓存会被重新下载并校验。Windows 的 ps1/bat 脚本不受影响（仍只有
+`asset-collector.exe`）。
 
 ## 权限（管理员 / root）
 
@@ -150,6 +173,7 @@ Set-Content -NoNewline -Encoding ascii "bin\windows\asset-collector.exe.sha256" 
 ```bash
 # Linux / WSL（注意 sha256sum 默认带 `*`，格式必须是两个空格 + 纯文件名）
 ( cd bin/linux && printf '%s  asset-collector\n' "$(sha256sum asset-collector | cut -d' ' -f1)" > asset-collector.sha256 )
+( cd bin/linux && printf '%s  asset-collector-legacy\n' "$(sha256sum asset-collector-legacy | cut -d' ' -f1)" > asset-collector-legacy.sha256 )
 ```
 
 ### 部署脚本模板（禁止手改生成物）
@@ -220,6 +244,7 @@ Windows 客户端可先用浏览器打开 `http://<server-ip>:35500/` 确认连�
 
 本仓库直接存放编译好的二进制文件：
 - `bin/windows/asset-collector.exe` - Windows 版本
-- `bin/linux/asset-collector` - Linux 版本
+- `bin/linux/asset-collector` - Linux 现代版（glibc ≥ 2.38）
+- `bin/linux/asset-collector-legacy` - Linux 兼容旧版（glibc 2.17 基线，CentOS 7）
 
-更新版本只需覆盖重新推送即可。
+更新版本只需覆盖重新推送即可；Linux 两个版本及其 `.sha256` 必须一起发布（`scripts/publish_release.py` 自动处理）。
