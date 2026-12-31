@@ -17,11 +17,13 @@ echo -e "\033[36mIP Collector - One-Click Runner\033[0m"
 #     FreeBSD (`uname -s` == FreeBSD) uses the FreeBSD ELF from bin/freebsd and
 #     never enters the Linux branch.  On Linux the machine architecture is
 #     checked first: armv7l/armv8l/armv6l uses the ARMv7 hard-float (armhf)
-#     executable from bin/linux-armv7 (glibc 2.17 baseline); x86_64/amd64 probes
-#     glibc and uses the modern asset-collector when glibc >= 2.38, otherwise
-#     (older glibc such as CentOS 7 / 2.17, musl, undetectable libc) falls back
-#     to asset-collector-legacy (glibc 2.17 baseline, static libstdc++/libgcc);
-#     any other Linux architecture exits with a clear error.
+#     executable from bin/linux-armv7 (glibc 2.17 baseline); aarch64/arm64 uses
+#     the ARM64 executable from bin/linux-arm64 (glibc 2.17 baseline);
+#     x86_64/amd64 probes glibc and uses the modern asset-collector when
+#     glibc >= 2.38, otherwise (older glibc such as CentOS 7 / 2.17, musl,
+#     undetectable libc) falls back to asset-collector-legacy (glibc 2.17
+#     baseline, static libstdc++/libgcc); any other Linux architecture exits
+#     with a clear error.
 #     ASSET_DEPLOY_LINUX_VARIANT=modern|legacy overrides the x86_64 probe only.
 
 # NOTE: keep the URL list identical to run_asset_collector.bat / run_asset_collector.ps1.
@@ -30,6 +32,7 @@ if [ -n "${ASSET_DEPLOY_RELEASE_URL:-}" ]; then
     BASE_URLS=("${ASSET_DEPLOY_RELEASE_URL}")
     FREEBSD_BASE_URLS=("${ASSET_DEPLOY_RELEASE_URL}")
     ARMV7_BASE_URLS=("${ASSET_DEPLOY_RELEASE_URL}")
+    ARM64_BASE_URLS=("${ASSET_DEPLOY_RELEASE_URL}")
 else
     useCdn="${ASSET_DEPLOY_USE_CDN:-1}"
     useCdn="$(echo "$useCdn" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
@@ -37,10 +40,12 @@ else
         BASE_URLS=("https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux" "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux" "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux" "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux" "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux" "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux")
         FREEBSD_BASE_URLS=("https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd" "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/freebsd" "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/freebsd" "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd" "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/freebsd" "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd")
         ARMV7_BASE_URLS=("https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7" "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux-armv7" "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux-armv7" "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7" "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux-armv7" "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7")
+        ARM64_BASE_URLS=("https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-arm64" "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux-arm64" "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux-arm64" "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-arm64" "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux-arm64" "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-arm64")
     else
         BASE_URLS=("https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux" "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux" "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux" "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux" "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux" "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux")
         FREEBSD_BASE_URLS=("https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd" "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/freebsd" "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/freebsd" "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/freebsd" "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd" "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd")
         ARMV7_BASE_URLS=("https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7" "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux-armv7" "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux-armv7" "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux-armv7" "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7" "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7")
+        ARM64_BASE_URLS=("https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-arm64" "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux-arm64" "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux-arm64" "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux-arm64" "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-arm64" "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-arm64")
     fi
 fi
 
@@ -65,13 +70,17 @@ else
             armv7l|armv8l|armv6l)
                 ARCH_MODE="armv7"
                 ;;
+            aarch64|arm64)
+                ARCH_MODE="arm64"
+                ;;
             x86_64|amd64)
                 ARCH_MODE="x86"
                 ;;
             *)
                 echo "ERROR: unsupported Linux architecture: ${UNAME_M:-unknown}" >&2
-                echo "  This package ships executables for x86_64 (asset-collector modern/legacy) and" >&2
-                echo "  ARMv7 hard-float (armv7l/armv8l/armv6l -> bin/linux-armv7/asset-collector) only." >&2
+                echo "  This package ships executables for x86_64 (asset-collector modern/legacy)," >&2
+                echo "  ARMv7 hard-float (armv7l/armv8l/armv6l -> bin/linux-armv7/asset-collector) and" >&2
+                echo "  ARM64 (aarch64/arm64 -> bin/linux-arm64/asset-collector) only." >&2
                 echo "  Other architectures are not supported by run_asset_collector.sh." >&2
                 exit 2
                 ;;
@@ -89,6 +98,17 @@ else
         VARIANT_OVERRIDE="$(echo "${ASSET_DEPLOY_LINUX_VARIANT:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
         if [ -n "$VARIANT_OVERRIDE" ] && [ "$VARIANT_OVERRIDE" != "auto" ]; then
             echo "Note: ASSET_DEPLOY_LINUX_VARIANT='$VARIANT_OVERRIDE' is ignored on ARMv7 (only one armhf build)."
+        fi
+    elif [ "$ARCH_MODE" = "arm64" ]; then
+        # ARM64 / aarch64 (ARMv8): one arm64 executable with the glibc 2.17 baseline.
+        BASE_URLS=("${ARM64_BASE_URLS[@]}")
+        SELECTED_VARIANT="arm64"
+        BINARY_NAME="asset-collector"
+        CACHE_NAME="asset-collector-arm64"
+        echo "Detected Linux/$UNAME_M → using asset-collector (arm64 / aarch64)"
+        VARIANT_OVERRIDE="$(echo "${ASSET_DEPLOY_LINUX_VARIANT:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+        if [ -n "$VARIANT_OVERRIDE" ] && [ "$VARIANT_OVERRIDE" != "auto" ]; then
+            echo "Note: ASSET_DEPLOY_LINUX_VARIANT='$VARIANT_OVERRIDE' is ignored on ARM64 (only one arm64 build)."
         fi
     else
     # ---- Select the Linux binary for this host's libc (before any download/verify) ----
