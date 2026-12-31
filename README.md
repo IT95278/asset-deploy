@@ -13,7 +13,7 @@ asset-collector 一键部署工具
 三个一键脚本（bat/ps1/sh）在执行下载的二进制前**必须通过 SHA256 校验**，否则拒绝运行（exit 2）。校验来源按优先级：
 
 1. 环境变量 `ASSET_DEPLOY_SHA256=<hash>`（发布方/运维固定的哈希，最强）；
-2. 下载服务器上与二进制同目录发布的 `asset-collector.exe.sha256` / `asset-collector.sha256` / `asset-collector-legacy.sha256`（sha256sum 格式：`<hash>  <文件名>`；FreeBSD 用 `bin/freebsd/asset-collector`，Linux ARMv7 用 `bin/linux-armv7/asset-collector`，Linux x86_64 按目标机 glibc 选用现代版/legacy，见下文「平台自动选择」）；
+2. 下载服务器上与二进制同目录发布的 `asset-collector.exe.sha256` / `asset-collector.sha256` / `asset-collector-legacy.sha256`（sha256sum 格式：`<hash>  <文件名>`；FreeBSD 用 `bin/freebsd/asset-collector`，Linux ARMv7 用 `bin/linux-armv7/asset-collector`，Linux ARM64 用 `bin/linux-arm64/asset-collector`，Linux x86_64 按目标机 glibc 选用现代版/legacy，见下文「平台自动选择」）；
 3. 显式逃生开关 `ASSET_DEPLOY_ALLOW_UNVERIFIED=1`（接受未校验二进制，仅限临时调试）。
 
 **发布新版本时的义务**：把 `<binary>.sha256`（sha256sum 格式）与二进制一起上传到所有下载镜像。缓存命中（哈希一致）时跳过下载；哈希不匹配时删除本地缓存并拒绝执行。
@@ -31,27 +31,31 @@ asset-collector 一键部署工具
   共享库（`libc.so.7`/`libc++.so.1`/`libcxxrt.so.1`/`libthr.so.3`/`libm.so.5`/`libgcc_s.so.1`）。
 - **Linux**：先看 `uname -m`：`armv7l`/`armv8l`/`armv6l` 直接选择 ARMv7 hard-float 版本
   （`bin/linux-armv7/asset-collector`，缓存 `~/.cache/asset-collector/asset-collector-armv7`）；
-  `x86_64`/`amd64` 继续按下面「Linux 三版本自动选择」探测 glibc 选择现代版或 legacy；
-  其它架构（如 `aarch64`）打印清晰错误并以退出码 2 结束。
+  `aarch64`/`arm64` 直接选择 ARM64 版本（`bin/linux-arm64/asset-collector`，缓存
+  `~/.cache/asset-collector/asset-collector-arm64`）；`x86_64`/`amd64` 继续按下面「Linux 四版本自动选择」探测 glibc
+  选择现代版或 legacy；其它架构打印清晰错误并以退出码 2 结束。
 
 两个平台都使用 fail-closed 的 `.sha256` 校验与独立缓存路径（FreeBSD 为
 `~/.cache/asset-collector/asset-collector`，对应下载目录 `bin/freebsd`；ARMv7 为
-`~/.cache/asset-collector/asset-collector-armv7`，对应下载目录 `bin/linux-armv7`，不会与 x86 Linux 镜像混淆）。
+`~/.cache/asset-collector/asset-collector-armv7`，对应 `bin/linux-armv7`；ARM64 为
+`~/.cache/asset-collector/asset-collector-arm64`，对应 `bin/linux-arm64`，不会与 x86 Linux 镜像混淆）。
 
-## Linux 三版本自动选择（ARMv7 / CentOS 7 glibc 2.17）
+## Linux 四版本自动选择（ARMv7 / ARM64 / CentOS 7 glibc 2.17）
 
-Linux 发布三个可执行文件（同一源码、同一 CLI/采集行为）：
+Linux 发布四个可执行文件（同一源码、同一 CLI/采集行为）：
 
 | 文件 | 最低运行环境 | 说明 |
 |---|---|---|
 | `asset-collector` | **glibc ≥ 2.38**（Ubuntu 24.04 等现代发行版） | 现代构建（GCC 14，动态 libstdc++/libgcc），x86_64 |
 | `asset-collector-legacy` | **glibc ≥ 2.17**（CentOS 7 / RHEL 7 等旧系统） | glibc 2.17 sysroot 构建，静态链接 libstdc++/libgcc，`objdump -T` 无 GLIBCXX/CXXABI 动态依赖，x86_64 |
-| `linux-armv7/asset-collector` | **glibc ≥ 2.17，ARMv7-A hard-float**（QNAP TS-X31XU 等 `armv7l`） | GCC 14 交叉 + glibc 2.17 armhf sysroot，静态链接 libstdc++/libgcc，内嵌交叉编译 smartctl；ELF32 ARM EABI5 hard-float，无 GLIBCXX/CXXABI 动态依赖 |
+| `linux-armv7/asset-collector` | **glibc ≥ 2.17，ARMv7-A hard-float**（QNAP TS-X31XU 等 `armv7l`） | GCC 14 交叉 + glibc 2.17 armhf sysroot，静态链接 libstdc++/libgcc，内嵌交叉编译 smartctl；ELF32 ARM EABI5 hard-float，无 GLIBCXX/CXXABI 动态依赖；QTS 深度适配 |
+| `linux-arm64/asset-collector` | **glibc ≥ 2.17，AArch64**（`aarch64`/`arm64`） | GCC 14 交叉 + glibc 2.17 aarch64 sysroot，静态链接 libstdc++/libgcc，内嵌交叉编译 smartctl；ELF64 AArch64，无 GLIBCXX/CXXABI 动态依赖；QTS 深度适配 |
 
 `run_asset_collector.sh` 在**任何下载/哈希校验之前**先判断架构并探测本机 libc 并打印选择结果：
 
 1. `uname -s = Linux` 时先看 `uname -m`：`armv7l`/`armv8l`/`armv6l` → `bin/linux-armv7/asset-collector`
    （输出形如 `Detected Linux/armv7l → using asset-collector (armv7 hard-float)`，不进入 glibc 探测）；
+   `aarch64`/`arm64` → `bin/linux-arm64/asset-collector`（输出形如 `Detected Linux/aarch64 → using asset-collector (arm64 / aarch64)`）；
    `x86_64`/`amd64` 继续下面步骤；其它架构报错退出 2。
 2. x86_64 优先 `getconf GNU_LIBC_VERSION`；失败或输出不是 glibc 时回退 `ldd --version`（兼容 BusyBox/旧系统，命令缺失或报错不会中断脚本）。
 3. glibc 版本满足 `MODERN_MIN_GLIBC_MAJOR.MINOR`（脚本内常量，当前为 `2.38`）→ 使用 `asset-collector`，否则 → `asset-collector-legacy`；输出形如
@@ -59,15 +63,16 @@ Linux 发布三个可执行文件（同一源码、同一 CLI/采集行为）：
 4. 检测不到 libc 版本、或检测到 musl（Alpine 等）时，打印提示并**回退 legacy**（glibc 2.17 基线对老系统覆盖最广；musl 不是 glibc，若 legacy 也无法启动会明确提示需改用 glibc 环境）。
 5. 排障/测试可用环境变量强制选择（跳过探测，仍会校验对应版本的 `.sha256`）：
    `ASSET_DEPLOY_LINUX_VARIANT=modern|legacy`（大小写不敏感；其他值打印警告后回到自动探测；仅对 x86_64 生效，
-   ARMv7 上设置会打印忽略提示）。
+   ARMv7/ARM64 上设置会打印忽略提示）。
 
 SHA256、下载 URL、缓存路径都跟随选中的变体：x86_64 的 `~/.cache/asset-collector/asset-collector`
-与 `~/.cache/asset-collector/asset-collector-legacy`、ARMv7 的 `~/.cache/asset-collector/asset-collector-armv7`
-各自独立；缓存命中时比较的是**所选版本**的已发布哈希，旧的或不匹配的缓存会被重新下载并校验。
+与 `~/.cache/asset-collector/asset-collector-legacy`、ARMv7 的 `~/.cache/asset-collector/asset-collector-armv7`、
+ARM64 的 `~/.cache/asset-collector/asset-collector-arm64` 各自独立；缓存命中时比较的是**所选版本**的已发布哈希，
+旧的或不匹配的缓存会被重新下载并校验。
 Windows 的 ps1/bat 脚本不受影响（仍只有 `asset-collector.exe`）。
-FreeBSD、ARMv7 与 x86 Linux 的 URL 列表分别由 `deploy-config.json` 的
-`platforms.freebsd` / `platforms.linux_armv7` / `platforms.linux` 生成（模板中的
-`FREEBSD_BASE_URLS` / `ARMV7_BASE_URLS` / `BASE_URLS`）；设置 `ASSET_DEPLOY_RELEASE_URL` 时三者都指向该地址。
+FreeBSD、ARMv7、ARM64 与 x86 Linux 的 URL 列表分别由 `deploy-config.json` 的
+`platforms.freebsd` / `platforms.linux_armv7` / `platforms.linux_arm64` / `platforms.linux` 生成（模板中的
+`FREEBSD_BASE_URLS` / `ARMV7_BASE_URLS` / `ARM64_BASE_URLS` / `BASE_URLS`）；设置 `ASSET_DEPLOY_RELEASE_URL` 时四者都指向该地址。
 
 ## 权限（管理员 / root）
 
@@ -178,7 +183,7 @@ curl -fsSL https://raw.githubusercontent.com/IT95278/asset-deploy/main/run_asset
 - ✅ **下载即校验** - 二进制 SHA256 校验 fail-closed（见上文安全模型），多镜像故障切换
 - ✅ **托管链路清晰** - 终端二进制由 GitHub 托管分发（SHA256 校验兜底），代码与产物同源可追溯
 - ✅ **自动更新** - 每次运行自动获取最新版本
-- ✅ **跨平台支持** - 支持 Windows、Linux（x86_64 现代版/legacy 与 ARMv7 armhf，含 QNAP TS-X31XU）与 FreeBSD（TrueNAS CORE 13.3）
+- ✅ **跨平台支持** - 支持 Windows、Linux（x86_64 现代版/legacy、ARMv7 armhf 与 ARM64 aarch64，含 QNAP TS-X31XU）与 FreeBSD（TrueNAS CORE 13.3）
 
 ## 构建交付（更新 bin）
 
@@ -276,4 +281,4 @@ Windows 客户端可先用浏览器打开 `http://<server-ip>:35500/` 确认连�
 - `bin/linux-armv7/asset-collector` - Linux ARMv7 hard-float（glibc 2.17 基线，QNAP TS-X31XU 等 `armv7l`）
 - `bin/freebsd/asset-collector` - FreeBSD 13.3 amd64 / TrueNAS CORE 13.3（ELF64 FreeBSD，仅依赖 base 库）
 
-更新版本只需覆盖重新推送即可；Linux 三个版本与 FreeBSD 产物及其 `.sha256` 必须一起发布（`scripts/publish_release.py` 自动处理）。
+更新版本只需覆盖重新推送即可；Linux 四个版本（现代/legacy/ARMv7/ARM64）与 FreeBSD 产物及其 `.sha256` 必须一起发布（`scripts/publish_release.py` 自动处理）。
