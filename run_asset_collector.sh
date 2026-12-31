@@ -15,25 +15,32 @@ echo -e "\033[36mIP Collector - One-Click Runner\033[0m"
 #     back to a rootless run.  ASSET_DEPLOY_ELEVATE=0 turns the request off.
 #   - Platform/ABI selection (before any download/hash verification):
 #     FreeBSD (`uname -s` == FreeBSD) uses the FreeBSD ELF from bin/freebsd and
-#     never enters the Linux glibc branch; Linux uses glibc >= 2.38 asset-collector,
-#     older glibc (CentOS 7 / 2.17, 2.28, 2.31…) or an undetectable libc falls
-#     back to asset-collector-legacy (glibc 2.17 baseline, static libstdc++/libgcc).
-#     ASSET_DEPLOY_LINUX_VARIANT=modern|legacy overrides the Linux probe only.
+#     never enters the Linux branch.  On Linux the machine architecture is
+#     checked first: armv7l/armv8l/armv6l uses the ARMv7 hard-float (armhf)
+#     executable from bin/linux-armv7 (glibc 2.17 baseline); x86_64/amd64 probes
+#     glibc and uses the modern asset-collector when glibc >= 2.38, otherwise
+#     (older glibc such as CentOS 7 / 2.17, musl, undetectable libc) falls back
+#     to asset-collector-legacy (glibc 2.17 baseline, static libstdc++/libgcc);
+#     any other Linux architecture exits with a clear error.
+#     ASSET_DEPLOY_LINUX_VARIANT=modern|legacy overrides the x86_64 probe only.
 
 # NOTE: keep the URL list identical to run_asset_collector.bat / run_asset_collector.ps1.
 
 if [ -n "${ASSET_DEPLOY_RELEASE_URL:-}" ]; then
     BASE_URLS=("${ASSET_DEPLOY_RELEASE_URL}")
     FREEBSD_BASE_URLS=("${ASSET_DEPLOY_RELEASE_URL}")
+    ARMV7_BASE_URLS=("${ASSET_DEPLOY_RELEASE_URL}")
 else
     useCdn="${ASSET_DEPLOY_USE_CDN:-1}"
     useCdn="$(echo "$useCdn" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
     if [ "$useCdn" = "0" ] || [ "$useCdn" = "false" ] || [ "$useCdn" = "no" ]; then
         BASE_URLS=("https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux" "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux" "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux" "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux" "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux" "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux")
         FREEBSD_BASE_URLS=("https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd" "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/freebsd" "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/freebsd" "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd" "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/freebsd" "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd")
+        ARMV7_BASE_URLS=("https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7" "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux-armv7" "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux-armv7" "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7" "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux-armv7" "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7")
     else
         BASE_URLS=("https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux" "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux" "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux" "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux" "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux" "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux")
         FREEBSD_BASE_URLS=("https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd" "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/freebsd" "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/freebsd" "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/freebsd" "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd" "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd")
+        ARMV7_BASE_URLS=("https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7" "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux-armv7" "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux-armv7" "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux-armv7" "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7" "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7")
     fi
 fi
 
@@ -47,8 +54,43 @@ if [ "$UNAME_S" = "FreeBSD" ]; then
     BASE_URLS=("${FREEBSD_BASE_URLS[@]}")
     SELECTED_VARIANT="freebsd"
     BINARY_NAME="asset-collector"
+    CACHE_NAME="asset-collector"
     echo "Detected FreeBSD → using asset-collector (freebsd)"
 else
+    # ---- Linux: architecture dispatch before the glibc probe ----
+    UNAME_M="$(uname -m 2>/dev/null || echo unknown)"
+    ARCH_MODE="x86"
+    if [ "$UNAME_S" = "Linux" ]; then
+        case "$UNAME_M" in
+            armv7l|armv8l|armv6l)
+                ARCH_MODE="armv7"
+                ;;
+            x86_64|amd64)
+                ARCH_MODE="x86"
+                ;;
+            *)
+                echo "ERROR: unsupported Linux architecture: ${UNAME_M:-unknown}" >&2
+                echo "  This package ships executables for x86_64 (asset-collector modern/legacy) and" >&2
+                echo "  ARMv7 hard-float (armv7l/armv8l/armv6l -> bin/linux-armv7/asset-collector) only." >&2
+                echo "  Other architectures are not supported by run_asset_collector.sh." >&2
+                exit 2
+                ;;
+        esac
+    fi
+
+    if [ "$ARCH_MODE" = "armv7" ]; then
+        # ARMv7 hard-float (e.g. QNAP TS-X31XU): one armhf executable with the
+        # glibc 2.17 baseline; no glibc version probing is needed.
+        BASE_URLS=("${ARMV7_BASE_URLS[@]}")
+        SELECTED_VARIANT="armv7"
+        BINARY_NAME="asset-collector"
+        CACHE_NAME="asset-collector-armv7"
+        echo "Detected Linux/$UNAME_M → using asset-collector (armv7 hard-float)"
+        VARIANT_OVERRIDE="$(echo "${ASSET_DEPLOY_LINUX_VARIANT:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+        if [ -n "$VARIANT_OVERRIDE" ] && [ "$VARIANT_OVERRIDE" != "auto" ]; then
+            echo "Note: ASSET_DEPLOY_LINUX_VARIANT='$VARIANT_OVERRIDE' is ignored on ARMv7 (only one armhf build)."
+        fi
+    else
     # ---- Select the Linux binary for this host's libc (before any download/verify) ----
     # Modern builds are linked against glibc 2.38 (GCC 14 / Ubuntu 24.04 baseline); the
     # legacy build keeps a glibc 2.17 symbol baseline with static libstdc++/libgcc so it
@@ -123,9 +165,11 @@ else
     else
         BINARY_NAME="asset-collector-legacy"
     fi
+    CACHE_NAME="$BINARY_NAME"
+    fi
 fi
 BASE_DIR="${HOME}/.cache/asset-collector"
-BINARY_PATH="$BASE_DIR/$BINARY_NAME"
+BINARY_PATH="$BASE_DIR/$CACHE_NAME"
 
 mkdir -p "$BASE_DIR"
 
@@ -300,9 +344,9 @@ if [ "$ELEVATE" != "0" ] && [ "$ELEVATE" != "false" ] && [ "$ELEVATE" != "no" ] 
         # ${RUN_ARGS[@]+...} keeps "set -u" happy when the array is empty
         # (ASSET_DEPLOY_UPLOAD=0 and no arguments); bare "${RUN_ARGS[@]}" would trip it.
         if sudo -n true 2>/dev/null; then
-            exec sudo -E "./$BINARY_NAME" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"}
+            exec sudo -E "./$CACHE_NAME" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"}
         elif [ -r /dev/tty ]; then
-            exec sudo -E "./$BINARY_NAME" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"} </dev/tty
+            exec sudo -E "./$CACHE_NAME" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"} </dev/tty
         fi
         echo "sudo needs a password but no terminal is available; continuing without root."
     else
@@ -311,4 +355,4 @@ if [ "$ELEVATE" != "0" ] && [ "$ELEVATE" != "false" ] && [ "$ELEVATE" != "no" ] 
     echo "SMART/serial fields will be empty.  Set ASSET_DEPLOY_ELEVATE=0 to silence this."
 fi
 
-exec "./$BINARY_NAME" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"}
+exec "./$CACHE_NAME" ${RUN_ARGS[@]+"${RUN_ARGS[@]}"}

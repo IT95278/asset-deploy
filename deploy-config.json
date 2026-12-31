@@ -39,6 +39,24 @@
         "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux"
       ]
     },
+    "linux_armv7": {
+      "base_urls": [
+        "https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7",
+        "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux-armv7",
+        "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux-armv7",
+        "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux-armv7",
+        "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7",
+        "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7"
+      ],
+      "base_urls_cdn_off": [
+        "https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7",
+        "https://cdn.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux-armv7",
+        "https://hk.gh-proxy.org/https://github.com/IT95278/asset-deploy/raw/main/bin/linux-armv7",
+        "https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7",
+        "https://cdn.jsdelivr.net/gh/IT95278/asset-deploy@main/bin/linux-armv7",
+        "https://ghproxy.com/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/linux-armv7"
+      ]
+    },
     "freebsd": {
       "base_urls": [
         "https://gh-proxy.org/https://raw.githubusercontent.com/IT95278/asset-deploy/main/bin/freebsd",
